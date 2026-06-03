@@ -1,0 +1,2275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Facilities & Maintenance Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  :root {
+    --bg:        #f0f4f8;
+    --surface:   #ffffff;
+    --surface2:  #eef2f7;
+    --border:    #d6dde8;
+    --accent:    #0685b2;
+    --teal-dark: #044d66;
+    --teal:      #0685b2;
+    --teal-lt:   #07a1d8;
+    --cyan:      #08bdfe;
+    --lime:      #bbd437;
+    --olive2:    #8ea129;
+    --red:       #e03150;
+    --orange:    #f07030;
+    --text:      #1a2433;
+    --muted:     #6b7a92;
+    --sidebar-w: 260px;
+    --radius:    10px;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: 'DM Mono', monospace; font-size: 13px;
+    display: flex; flex-direction: column;
+  }
+
+  /* ── TOP BAR ── */
+  #topbar {
+    flex-shrink: 0;
+    background: var(--teal-dark);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 24px; height: 72px;
+    border-bottom: 2px solid rgba(255,255,255,0.08);
+    z-index: 10; overflow: visible;
+  }
+  #topbar .tb-left { display: flex; align-items: center; gap: 14px; }
+  #topbar .tb-title {
+    font-family: 'Syne', sans-serif; font-size: 16px; font-weight: 800; color: #fff; line-height: 1.1;
+  }
+  #topbar .tb-sub { font-size: 10px; color: rgba(255,255,255,0.5); letter-spacing: 1.5px; text-transform: uppercase; margin-top: 2px; }
+  #topbar .tb-logo {
+    display: flex; align-items: center; justify-content: flex-end;
+    height: 100%; padding: 8px 0;
+  }
+  #topbar .tb-logo img {
+    height: 90px; /* ~0.5 inch — fully visible within bar */
+    width: auto;
+    object-fit: contain;
+    display: block;
+    filter: brightness(0) invert(1) drop-shadow(0 1px 4px rgba(0,0,0,0.3));
+  }
+  #meta-bar {
+    flex-shrink: 0;
+    background: var(--surface2); border-bottom: 1px solid var(--border);
+    padding: 6px 24px; font-size: 11px; color: var(--muted);
+    display: flex; align-items: center; gap: 16px;
+  }
+  #meta-bar #meta-info { margin-left: auto; }
+
+  /* ── BODY ROW ── */
+  #body-row {
+    flex: 1; display: flex; overflow: hidden; min-height: 0;
+  }
+
+  /* ── SIDEBAR ── */
+  #sidebar {
+    width: var(--sidebar-w); flex-shrink: 0;
+    background: var(--teal-dark);
+    display: flex; flex-direction: column;
+    overflow-y: auto; height: 100%;
+    transition: width .25s ease, opacity .25s ease;
+  }
+  #sidebar.collapsed { width: 0; opacity: 0; overflow: hidden; }
+  .sidebar-section { padding: 14px 18px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+  .sidebar-section h4 { font-size: 10px; font-weight: 600; color: var(--lime); text-transform: uppercase; letter-spacing: 2px; margin-bottom: 12px; }
+  label.filter-label { display: block; font-size: 11px; color: rgba(255,255,255,0.5); margin-bottom: 4px; }
+  .filter-input, .filter-select {
+    width: 100%; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15);
+    color: #fff; padding: 7px 10px; border-radius: 6px; font-size: 11px;
+    font-family: 'DM Mono', monospace; outline: none; transition: border-color .2s; -webkit-appearance: none;
+  }
+  .filter-input:focus, .filter-select:focus { border-color: var(--cyan); }
+  .filter-select option { background: var(--teal-dark); color: #fff; }
+  .filter-row { margin-bottom: 8px; }
+  .btn-reset {
+    width: 100%; background: transparent; border: 1px solid rgba(255,255,255,0.2);
+    color: rgba(255,255,255,0.5); padding: 7px; border-radius: 6px; font-size: 11px;
+    font-family: 'DM Mono', monospace; cursor: pointer; transition: all .2s; margin-top: 2px; letter-spacing: 1px;
+  }
+  .btn-reset:hover { border-color: var(--lime); color: var(--lime); }
+  .sidebar-load { padding: 14px 18px; margin-top: auto; border-top: 1px solid rgba(255,255,255,0.08); }
+  .btn-load-new {
+    width: 100%; background: transparent; border: 1px solid rgba(255,255,255,0.2);
+    color: rgba(255,255,255,0.5); padding: 8px; border-radius: 6px; font-size: 11px;
+    font-family: 'DM Mono', monospace; cursor: pointer; transition: all .2s;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .btn-load-new:hover { border-color: var(--cyan); color: var(--cyan); }
+
+  /* sidebar toggle button */
+  #sidebar-toggle {
+    background: none; border: none; cursor: pointer;
+    color: rgba(255,255,255,0.6); padding: 6px; border-radius: 6px;
+    transition: color .2s, background .2s; display: flex; align-items: center;
+  }
+  #sidebar-toggle:hover { color: #fff; background: rgba(255,255,255,0.1); }
+
+  /* ── MAIN SCROLL AREA ── */
+  #main {
+    flex: 1; overflow-y: auto; overflow-x: hidden;
+    padding: 20px 22px 48px; min-width: 0;
+  }
+
+  /* ── SECTION HEADERS ── */
+  .section-header { display: flex; align-items: center; gap: 12px; margin: 24px 0 14px; flex-wrap: wrap; }
+  .section-header h3 { font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 800; color: var(--teal-dark); text-transform: uppercase; letter-spacing: 1px; white-space: nowrap; }
+  .section-header .section-line { flex: 1; height: 1px; background: var(--border); min-width: 20px; }
+  .section-tag { font-size: 10px; padding: 3px 10px; border-radius: 20px; font-family: 'DM Mono', monospace; font-weight: 500; letter-spacing: 0.5px; white-space: nowrap; }
+  .tag-blue   { background: rgba(6,133,178,0.12);  color: var(--teal);   border: 1px solid rgba(6,133,178,0.25); }
+  .tag-lime   { background: rgba(187,212,55,0.15);  color: var(--olive2); border: 1px solid rgba(187,212,55,0.35); }
+  .tag-orange { background: rgba(240,112,48,0.12);  color: var(--orange); border: 1px solid rgba(240,112,48,0.25); }
+
+  /* ── CHART GRID ── */
+  .chart-row { display: grid; gap: 14px; margin-bottom: 14px; }
+  .chart-row-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+  .chart-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 18px;
+    box-shadow: 0 2px 8px rgba(4,77,102,0.05); min-width: 0;
+  }
+  .chart-card h4 { font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 700; color: var(--teal-dark); margin-bottom: 2px; }
+  .chart-card .chart-sub { font-size: 10px; color: var(--muted); margin-bottom: 12px; }
+  .chart-wrap { position: relative; width: 100%; }
+
+  /* ── LOW-LEVEL PRIORITY GROUPS — vertical stack ── */
+  .ll-group {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 18px;
+    box-shadow: 0 2px 8px rgba(4,77,102,0.05);
+    margin-bottom: 14px;
+  }
+  .ll-group:last-child { margin-bottom: 0; }
+  .ll-group-header {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding-bottom: 12px; margin-bottom: 14px;
+    border-bottom: 2px solid var(--border);
+  }
+  .p-badge {
+    font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 800;
+    padding: 3px 12px; border-radius: 20px; background: var(--teal-dark); color: #fff;
+  }
+  .ll-title { font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700; color: var(--teal-dark); }
+  .ll-count { font-size: 11px; color: var(--muted); margin-left: auto; }
+  .ll-sla-targets { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; margin-bottom: 14px; }
+  .ll-sla-target { background: var(--surface2); border-radius: 8px; padding: 8px 10px; text-align: center; }
+  .ll-sla-target .t-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+  .ll-sla-target .t-val   { font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700; color: var(--teal); }
+  .ll-pies { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+  .ll-pie-label { font-size: 11px; color: var(--teal-dark); font-weight: 600; text-align: center; margin-bottom: 6px; font-family: 'Syne', sans-serif; text-transform: uppercase; letter-spacing: 0.5px; }
+
+  /* ── CHART SUMMARY TABLE (below each chart) ── */
+  /* To change table style: edit .chart-summary-table below.
+     Colors inherit from the chart slice colors via inline style.
+     Font sizes and spacing can be adjusted here. */
+  .chart-summary-table {
+    width: 100%; border-collapse: collapse;
+    margin-top: 10px; font-size: 11px;
+    font-family: 'DM Mono', monospace;
+  }
+  .chart-summary-table th {
+    text-align: left; color: var(--muted);
+    font-size: 10px; text-transform: uppercase;
+    letter-spacing: 0.5px; padding: 4px 6px;
+    border-bottom: 1px solid var(--border);
+    font-weight: 500;
+  }
+  .chart-summary-table th:last-child,
+  .chart-summary-table td:last-child { text-align: right; }
+  .chart-summary-table td {
+    padding: 4px 6px; border-bottom: 1px solid var(--border);
+    color: var(--text);
+  }
+  .chart-summary-table tr:last-child td { border-bottom: none; }
+  .chart-summary-table .cs-dot {
+    display: inline-block; width: 8px; height: 8px;
+    border-radius: 50%; margin-right: 6px; vertical-align: middle;
+    flex-shrink: 0;
+  }
+  .chart-summary-table .cs-label { display: flex; align-items: center; }
+  .chart-summary-table .cs-pct { color: var(--muted); font-size: 10px; margin-left: 4px; }
+  .chart-summary-table .cs-total td {
+    font-weight: 700; color: var(--teal-dark);
+    border-top: 1px solid var(--border);
+    border-bottom: none; padding-top: 5px;
+  }
+
+  /* ── CUSTOM HOVER TOOLTIP ── */
+  /* Appears when hovering over a pie/donut slice.
+     Shows a per-priority breakdown of the hovered segment.
+     Style adjustments (colors, padding, font) can be made here. */
+  #chart-tooltip {
+    position: fixed; z-index: 999; pointer-events: none;
+    background: rgba(4,77,102,0.96); color: #fff;
+    border-radius: 8px; padding: 10px 14px; font-size: 11px;
+    font-family: 'DM Mono', monospace;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.25);
+    max-width: 220px; display: none; line-height: 1.7;
+  }
+  #chart-tooltip .tt-title {
+    font-family: 'Syne', sans-serif; font-size: 12px;
+    font-weight: 700; color: var(--cyan);
+    margin-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.15);
+    padding-bottom: 5px;
+  }
+  #chart-tooltip .tt-row {
+    display: flex; justify-content: space-between; gap: 12px; font-size: 11px;
+  }
+  #chart-tooltip .tt-row span:last-child { font-weight: 700; color: var(--lime); }
+
+  /* ── UPLOAD SCREEN ── */
+  #upload-screen {
+    position: fixed; inset: 0;
+    background: linear-gradient(135deg, #f0f4f8 0%, #e4edf5 100%);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 200;
+  }
+  .upload-logo { font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 4px; text-transform: uppercase; margin-bottom: 6px; }
+  .upload-title { font-family: 'Syne', sans-serif; font-size: 34px; font-weight: 800; color: var(--teal-dark); margin-bottom: 8px; line-height: 1.1; text-align: center; }
+  .upload-title span { color: var(--teal-lt); }
+  .upload-sub { color: var(--muted); font-size: 13px; margin-bottom: 36px; }
+  .drop-zone {
+    width: 480px; max-width: 90vw; border: 2px dashed var(--border);
+    border-radius: 16px; padding: 48px 36px; text-align: center; cursor: pointer;
+    transition: border-color .2s, background .2s; background: var(--surface);
+    box-shadow: 0 4px 24px rgba(4,77,102,0.07);
+  }
+  .drop-zone.dragover { border-color: var(--cyan); background: #f0faff; }
+  .drop-zone svg { width: 40px; height: 40px; margin-bottom: 16px; color: var(--teal-lt); }
+  .drop-zone h3 { font-family: 'Syne', sans-serif; font-size: 17px; font-weight: 700; margin-bottom: 8px; }
+  .drop-zone p { color: var(--muted); font-size: 12px; margin-bottom: 22px; }
+  .btn-upload {
+    background: linear-gradient(135deg, var(--teal), var(--teal-lt));
+    color: #fff; border: none; padding: 10px 26px; border-radius: 8px; font-size: 13px;
+    cursor: pointer; font-family: 'Syne', sans-serif; font-weight: 700; transition: opacity .2s, transform .15s;
+  }
+  .btn-upload:hover { opacity: .9; transform: translateY(-1px); }
+  #file-input, #file-input-new { display: none; }
+
+  /* ── RESPONSIVE BREAKPOINTS ── */
+  @media (max-width: 1100px) {
+    :root { --sidebar-w: 220px; }
+  }
+  @media (max-width: 860px) {
+    .chart-row-3 { grid-template-columns: 1fr; }
+    .ll-pies { grid-template-columns: 1fr; }
+    #sidebar { display: none !important; }
+    #sidebar-toggle { display: none; }
+    #main { padding: 14px 14px 40px; }
+  }
+  @media (max-width: 600px) {
+    .ll-sla-targets { grid-template-columns: 1fr; }
+    #topbar .tb-logo img { height: 36px; }
+  }
+
+  /* ── DRILL-THROUGH DETAIL PANEL ── */
+  /* Full-screen overlay shown when a chart slice is clicked.
+     Shows a scrollable data table of all rows in that slice.
+     To adjust column widths, edit .dt-table td/th min-width below.
+     To change row highlight colors, edit .dt-row-pass / .dt-row-fail / .dt-row-pending. */
+  #drill-panel {
+    position: fixed; inset: 0; z-index: 300;
+    background: var(--bg);
+    display: none; flex-direction: column;
+  }
+  #drill-panel.active { display: flex; }
+
+  /* Drill panel top bar — matches main topbar style */
+  #drill-topbar {
+    flex-shrink: 0;
+    background: var(--teal-dark);
+    display: flex; align-items: center; gap: 16px;
+    padding: 0 24px; height: 64px;
+    border-bottom: 2px solid rgba(255,255,255,0.08);
+  }
+  #drill-back-btn {
+    display: flex; align-items: center; gap: 8px;
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; padding: 7px 16px; border-radius: 7px;
+    font-family: 'DM Mono', monospace; font-size: 12px;
+    cursor: pointer; transition: all .2s; white-space: nowrap; flex-shrink: 0;
+  }
+  #drill-back-btn:hover { background: rgba(255,255,255,0.15); border-color: var(--cyan); color: var(--cyan); }
+  #drill-back-btn svg { flex-shrink: 0; }
+  #drill-title-block { flex: 1; min-width: 0; }
+  #drill-title {
+    font-family: 'Syne', sans-serif; font-size: 15px; font-weight: 800;
+    color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #drill-subtitle {
+    font-size: 10px; color: rgba(255,255,255,0.5);
+    letter-spacing: 1px; text-transform: uppercase; margin-top: 2px;
+  }
+  #drill-badge {
+    flex-shrink: 0; padding: 5px 14px; border-radius: 20px;
+    font-family: 'DM Mono', monospace; font-size: 11px; font-weight: 700;
+    letter-spacing: 0.5px;
+  }
+  #drill-badge.badge-pass    { background: rgba(6,133,178,0.25);   color: #08bdfe; border: 1px solid rgba(6,133,178,0.4); }
+  #drill-badge.badge-fail    { background: rgba(224,49,80,0.25);   color: #ff6b87; border: 1px solid rgba(224,49,80,0.4); }
+  #drill-badge.badge-pending { background: rgba(187,212,55,0.2);   color: var(--lime); border: 1px solid rgba(187,212,55,0.4); }
+  #drill-badge.badge-other   { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.7); border: 1px solid rgba(255,255,255,0.2); }
+
+  /* Drill stats bar — row count + filter summary */
+  #drill-statsbar {
+    flex-shrink: 0;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 8px 24px; display: flex; align-items: center; gap: 20px;
+    font-size: 11px; flex-wrap: wrap;
+  }
+  #drill-statsbar .ds-item { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  #drill-statsbar .ds-item strong { color: var(--text); font-weight: 700; }
+  #drill-statsbar .ds-sep { color: var(--border); }
+
+  /* Search + export bar */
+  #drill-toolbar {
+    flex-shrink: 0;
+    background: var(--surface2); border-bottom: 1px solid var(--border);
+    padding: 8px 24px; display: flex; align-items: center; gap: 10px;
+  }
+  #drill-search {
+    flex: 1; max-width: 320px;
+    background: var(--surface); border: 1px solid var(--border);
+    color: var(--text); padding: 7px 12px; border-radius: 7px;
+    font-size: 12px; font-family: 'DM Mono', monospace; outline: none;
+    transition: border-color .2s;
+  }
+  #drill-search:focus { border-color: var(--accent); }
+  #drill-search::placeholder { color: var(--muted); }
+  #drill-row-count {
+    font-size: 11px; color: var(--muted); margin-left: 4px;
+  }
+  .btn-drill-export {
+    margin-left: auto; display: flex; align-items: center; gap: 6px;
+    background: var(--teal-dark); border: none; color: #fff;
+    padding: 7px 16px; border-radius: 7px; font-size: 11px;
+    font-family: 'DM Mono', monospace; cursor: pointer; transition: opacity .2s;
+    white-space: nowrap;
+  }
+  .btn-drill-export:hover { opacity: .85; }
+
+  /* Scrollable table container — both axes */
+  #drill-table-wrap {
+    flex: 1; overflow: auto; padding: 0;
+  }
+
+  /* The actual data table */
+  #drill-table {
+    border-collapse: collapse; width: max-content; min-width: 100%;
+    font-size: 12px; font-family: 'DM Mono', monospace;
+  }
+  #drill-table thead { position: sticky; top: 0; z-index: 10; }
+  #drill-table thead th {
+    background: var(--teal-dark); color: rgba(255,255,255,0.85);
+    padding: 11px 16px; text-align: left;
+    font-size: 10px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.8px; white-space: nowrap;
+    border-right: 1px solid rgba(255,255,255,0.08);
+    cursor: pointer; user-select: none;
+    transition: background .15s;
+  }
+  #drill-table thead th:hover { background: #055e7a; }
+  #drill-table thead th.sorted-asc::after  { content: ' ↑'; color: var(--lime); }
+  #drill-table thead th.sorted-desc::after { content: ' ↓'; color: var(--lime); }
+  #drill-table thead th:last-child { border-right: none; }
+
+  #drill-table tbody tr {
+    border-bottom: 1px solid var(--border);
+    transition: background .1s; cursor: default;
+  }
+  #drill-table tbody tr:hover { background: rgba(6,133,178,0.05); }
+  #drill-table tbody tr:nth-child(even) { background: var(--surface2); }
+  #drill-table tbody tr:nth-child(even):hover { background: rgba(6,133,178,0.07); }
+  #drill-table tbody td {
+    padding: 9px 16px; white-space: nowrap;
+    color: var(--text); border-right: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  #drill-table tbody td:last-child { border-right: none; }
+
+  /* SLA result pill badges inside the table cells */
+  .sla-pill {
+    display: inline-block; padding: 2px 10px; border-radius: 20px;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+  .sla-pill.pass    { background: rgba(6,133,178,0.12);  color: var(--teal);   border: 1px solid rgba(6,133,178,0.3); }
+  .sla-pill.fail    { background: rgba(224,49,80,0.10);  color: var(--red);    border: 1px solid rgba(224,49,80,0.3); }
+  .sla-pill.pending { background: rgba(187,212,55,0.15); color: var(--olive2); border: 1px solid rgba(187,212,55,0.4); }
+  .sla-pill.na      { background: var(--surface2); color: var(--muted); border: 1px solid var(--border); }
+
+  /* Priority badge in table */
+  .pri-pill {
+    display: inline-block; padding: 2px 10px; border-radius: 20px;
+    font-size: 10px; font-weight: 800; font-family: 'Syne', sans-serif;
+    background: var(--teal-dark); color: #fff;
+  }
+
+  /* Status badge */
+  .status-pill {
+    display: inline-block; padding: 2px 10px; border-radius: 20px;
+    font-size: 10px; font-weight: 600; letter-spacing: 0.3px;
+  }
+  .status-pill.complete { background: rgba(7,161,216,0.12); color: #07a1d8; border: 1px solid rgba(7,161,216,0.3); }
+  .status-pill.pending  { background: rgba(142,161,41,0.12); color: var(--olive2); border: 1px solid rgba(142,161,41,0.3); }
+  .status-pill.other    { background: var(--surface2); color: var(--muted); border: 1px solid var(--border); }
+
+  /* Empty state */
+  #drill-empty {
+    display: none; flex-direction: column; align-items: center;
+    justify-content: center; padding: 80px 24px; color: var(--muted);
+    text-align: center;
+  }
+  #drill-empty svg { margin-bottom: 16px; opacity: .3; }
+  #drill-empty p { font-size: 13px; }
+
+  /* ── COLUMN MAPPING SCREEN ── */
+  #mapping-screen {
+    position: fixed; inset: 0; z-index: 150;
+    background: linear-gradient(135deg, #f0f4f8 0%, #e4edf5 100%);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  #mapping-screen.active { display: flex; }
+  .mapping-box {
+    background: #fff; border-radius: 16px; padding: 32px 36px;
+    box-shadow: 0 8px 40px rgba(4,77,102,0.12);
+    width: 100%; max-width: 640px; max-height: 90vh; overflow-y: auto;
+  }
+  .mapping-box h2 {
+    font-family: 'Syne', sans-serif; font-size: 18px; font-weight: 800;
+    color: var(--teal-dark); margin-bottom: 6px;
+  }
+  .mapping-box .mapping-sub {
+    font-size: 12px; color: var(--muted); margin-bottom: 24px; line-height: 1.6;
+  }
+  .mapping-row {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    align-items: center; margin-bottom: 12px; padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .mapping-row:last-of-type { border-bottom: none; }
+  .mapping-need {
+    font-size: 12px; color: var(--text);
+  }
+  .mapping-need strong { font-family: 'Syne', sans-serif; font-size: 12px; color: var(--teal-dark); display: block; }
+  .mapping-need span   { font-size: 11px; color: var(--muted); }
+  .mapping-select {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); padding: 8px 10px; border-radius: 6px; font-size: 12px;
+    font-family: 'DM Mono', monospace; outline: none; transition: border-color .2s;
+    -webkit-appearance: none;
+  }
+  .mapping-select:focus { border-color: var(--accent); }
+  .mapping-select.matched { border-color: var(--lime); background: rgba(187,212,55,0.08); }
+  .mapping-select.unmatched { border-color: var(--orange); background: rgba(240,112,48,0.06); }
+  .match-badge {
+    font-size: 10px; padding: 2px 8px; border-radius: 20px; margin-left: 8px;
+    font-family: 'DM Mono', monospace; vertical-align: middle;
+  }
+  .match-badge.ok  { background: rgba(187,212,55,0.2); color: var(--olive2); }
+  .match-badge.warn { background: rgba(240,112,48,0.15); color: var(--orange); }
+  .mapping-actions { display: flex; gap: 12px; margin-top: 24px; }
+  .btn-confirm {
+    flex: 1; background: linear-gradient(135deg, var(--teal), var(--teal-lt));
+    color: #fff; border: none; padding: 11px; border-radius: 8px; font-size: 13px;
+    cursor: pointer; font-family: 'Syne', sans-serif; font-weight: 700; transition: opacity .2s;
+  }
+  .btn-confirm:hover { opacity: .9; }
+  .btn-remap {
+    background: transparent; border: 1px solid var(--border); color: var(--muted);
+    padding: 11px 20px; border-radius: 8px; font-size: 12px;
+    cursor: pointer; font-family: 'DM Mono', monospace; transition: all .2s;
+  }
+  .btn-remap:hover { border-color: var(--red); color: var(--red); }
+
+  /* ── PDF EXPORT BUTTON ── */
+  #btn-export-pdf {
+    display: flex; align-items: center; gap: 7px;
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2);
+    color: rgba(255,255,255,0.75); padding: 7px 14px; border-radius: 7px;
+    font-family: 'DM Mono', monospace; font-size: 11px; letter-spacing: 0.5px;
+    cursor: pointer; transition: all .2s; white-space: nowrap; flex-shrink: 0;
+  }
+  #btn-export-pdf:hover { background: rgba(8,189,254,0.15); border-color: var(--cyan); color: var(--cyan); }
+  #btn-export-pdf.exporting { opacity: .6; pointer-events: none; }
+
+  /* ── COLOUR PALETTE — inside sidebar ── */
+  /* Lives in a .sidebar-section so it inherits sidebar width/padding automatically */
+  #colour-panel-header {
+    display: flex; align-items: center; justify-content: space-between;
+    cursor: pointer; user-select: none; margin-bottom: 0;
+  }
+  /* When collapsed, margin-bottom stays 0 since the body is hidden */
+  #colour-panel-header h4 { margin-bottom: 0; color: var(--lime); }
+  #colour-panel-toggle-icon {
+    color: rgba(255,255,255,0.4); transition: transform .25s; flex-shrink: 0;
+  }
+  #colour-panel.cp-collapsed #colour-panel-toggle-icon { transform: rotate(180deg); }
+  #colour-panel-body { margin-top: 12px; }
+  #colour-panel.cp-collapsed #colour-panel-body { display: none; }
+
+  .cp-group { margin-bottom: 10px; }
+  .cp-group:last-child { margin-bottom: 0; }
+  .cp-group-label {
+    font-size: 10px; color: rgba(255,255,255,0.35);
+    text-transform: uppercase; letter-spacing: 1px;
+    margin-bottom: 6px; padding-bottom: 4px;
+    border-bottom: 1px solid rgba(255,255,255,0.07);
+  }
+  .cp-row {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 6px;
+  }
+  .cp-row:last-child { margin-bottom: 0; }
+  .cp-swatch {
+    width: 20px; height: 20px; border-radius: 5px; flex-shrink: 0;
+    border: 2px solid rgba(255,255,255,0.15); cursor: pointer;
+    position: relative; overflow: hidden; transition: border-color .2s;
+  }
+  .cp-swatch:hover { border-color: rgba(255,255,255,0.5); }
+  .cp-swatch input[type="color"] {
+    position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px);
+    opacity: 0; cursor: pointer; border: none; padding: 0;
+  }
+  .cp-label { font-size: 11px; color: rgba(255,255,255,0.65); flex: 1; }
+  .cp-hex {
+    font-size: 10px; color: rgba(255,255,255,0.3);
+    font-family: 'DM Mono', monospace; letter-spacing: 0.5px;
+    min-width: 52px; text-align: right;
+  }
+  .btn-cp-reset {
+    width: 100%; margin-top: 10px;
+    background: transparent; border: 1px solid rgba(255,255,255,0.2);
+    color: rgba(255,255,255,0.5); padding: 7px; border-radius: 6px;
+    font-size: 11px; font-family: 'DM Mono', monospace; cursor: pointer;
+    transition: all .2s; letter-spacing: 1px;
+  }
+  .btn-cp-reset:hover { border-color: var(--lime); color: var(--lime); }
+</style>
+</head>
+<body>
+
+<!-- HOVER TOOLTIP — shown when user hovers over any chart slice -->
+<div id="chart-tooltip"></div>
+
+<!-- DRILL-THROUGH DETAIL PANEL — shown when a chart slice is clicked -->
+<div id="drill-panel">
+  <!-- Top bar -->
+  <div id="drill-topbar">
+    <button id="drill-back-btn" onclick="closeDrillPanel()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+      Back to Dashboard
+    </button>
+    <div id="drill-title-block">
+      <div id="drill-title">Detail View</div>
+      <div id="drill-subtitle">Click any column header to sort</div>
+    </div>
+    <div id="drill-badge" class="badge-other">—</div>
+  </div>
+
+  <!-- Stats bar -->
+  <div id="drill-statsbar">
+    <div class="ds-item">
+      <span>Showing</span>
+      <strong id="ds-count">0</strong>
+      <span>records</span>
+    </div>
+    <span class="ds-sep">·</span>
+    <div class="ds-item">
+      <span>Section:</span>
+      <strong id="ds-section">—</strong>
+    </div>
+    <span class="ds-sep">·</span>
+    <div class="ds-item">
+      <span>Filter:</span>
+      <strong id="ds-filter">—</strong>
+    </div>
+  </div>
+
+  <!-- Search + export toolbar -->
+  <div id="drill-toolbar">
+    <input type="text" id="drill-search" placeholder="Search any field…" oninput="filterDrillTable()">
+    <span id="drill-row-count"></span>
+    <button class="btn-drill-export" onclick="exportDrillCSV()">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      Export CSV
+    </button>
+  </div>
+
+  <!-- Scrollable table -->
+  <div id="drill-table-wrap">
+    <table id="drill-table">
+      <thead id="drill-thead"></thead>
+      <tbody id="drill-tbody"></tbody>
+    </table>
+    <div id="drill-empty">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+      </svg>
+      <p>No records match your search.</p>
+    </div>
+  </div>
+</div>
+
+<!-- COLUMN MAPPING SCREEN (shown when columns don't auto-match) -->
+<div id="mapping-screen">
+  <div class="mapping-box">
+    <h2>Column Mapping</h2>
+    <div class="mapping-sub">
+      Your CSV has been read. Columns marked <span style="color:var(--olive2);font-weight:600">✓ Auto-matched</span> were found automatically.<br>
+      Columns marked <span style="color:var(--orange);font-weight:600">⚠ Select</span> need you to pick the right column from your CSV.<br>
+      <strong style="color:var(--teal-dark)">Your choices are saved in this browser — you won't be asked again on this device.</strong>
+    </div>
+    <div id="mapping-rows"></div>
+    <div class="mapping-actions">
+      <button class="btn-confirm" onclick="confirmMapping()">✓ Confirm &amp; Load Dashboard</button>
+      <button class="btn-remap" onclick="clearMappingAndReload()" title="Clear saved mapping and start over">↺ Reset</button>
+    </div>
+  </div>
+</div>
+
+<!-- UPLOAD SCREEN -->
+<div id="upload-screen">
+  <img src="https://www.weone.com/app/uploads/2024/10/WeOne-Vertical-694.png"
+       alt="WeOne Logo"
+       style="height:240px;width:auto;object-fit:contain;margin-bottom:18px"
+       onerror="this.style.display='none'">
+  <div class="upload-logo" style="font-size:13px;letter-spacing:2px;margin-bottom:4px">We One · Facilities Management · Hard Services</div>
+  <div class="upload-title" style="font-size:30px">Work Order <span>Dashboard</span></div>
+  <div class="upload-sub">Upload your CAFM / CMMS CSV export to generate the dashboard</div>
+  <div class="drop-zone" id="drop-zone">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <h3>Drag &amp; Drop your CSV file here</h3>
+    <p>Work order export from your CAFM / CMMS system</p>
+    <button class="btn-upload" onclick="document.getElementById('file-input').click()">Browse File</button>
+    <input type="file" id="file-input" accept=".csv">
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     SECTION E: BRANDING TEXT
+     Change the dashboard title, subtitle, and logo here.
+     The logo in the top bar is embedded as base64 (no internet needed).
+     The logo on the upload/splash screen loads from a URL.
+     ═══════════════════════════════════════════════════════════════ -->
+<!-- TOP BAR -->
+<div id="topbar">
+  <div class="tb-left">
+    <button id="sidebar-toggle" title="Toggle filters">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="3" y1="6"  x2="21" y2="6"/>
+        <line x1="3" y1="12" x2="21" y2="12"/>
+        <line x1="3" y1="18" x2="21" y2="18"/>
+      </svg>
+    </button>
+    <div>
+      <div class="tb-title">We One · Work Order Dashboard</div>
+      <div class="tb-sub">Facilities Management &nbsp;·&nbsp; Hard Services</div>
+    </div>
+  </div>
+  <div style="display:flex;align-items:center;gap:12px">
+    <button id="btn-export-pdf" onclick="exportPDF()" title="Export dashboard as A4 PDF">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+        <line x1="12" y1="18" x2="12" y2="12"/>
+        <line x1="9" y1="15" x2="15" y2="15"/>
+      </svg>
+      Export PDF
+    </button>
+    <div class="tb-logo">
+      <img src="https://www.weone.com/app/uploads/2024/10/WeOne-Vertical-694.png"
+           alt="WeOne Logo"
+           onerror="this.style.display='none'">
+    </div>
+  </div>
+</div>
+
+<!-- META BAR -->
+<div id="meta-bar">
+  <span style="color:var(--teal);font-size:10px;letter-spacing:1px;text-transform:uppercase">Records</span>
+  <span id="meta-info" style="color:var(--text)">— Load a file to begin</span>
+</div>
+
+<!-- BODY ROW: sidebar + main -->
+<div id="body-row">
+
+  <aside id="sidebar">
+    <!-- ═══════════════════════════════════════════════════════════
+         SECTION F: FILTER LABELS
+         Change the display names of the sidebar filters here.
+         The <label> text is what users see. The filter logic
+         (which column it reads from) is in SECTION D above.
+         ═══════════════════════════════════════════════════════════ -->
+    <div class="sidebar-section">
+      <h4>Filters</h4>
+      <div class="filter-row">
+        <label class="filter-label">Date From</label>
+        <input type="date" id="f-date-from" class="filter-input" min="2026-01-01">
+      </div>
+      <div class="filter-row">
+        <label class="filter-label">Date To</label>
+        <input type="date" id="f-date-to" class="filter-input" min="2026-01-01">
+      </div>
+      <div class="filter-row">
+        <label class="filter-label">Contract</label>
+        <select id="f-contract" class="filter-select"><option value="">All Contracts</option></select>
+      </div>
+      <div class="filter-row">
+        <label class="filter-label">Project</label>
+        <select id="f-project" class="filter-select"><option value="">All Projects</option></select>
+      </div>
+      <div class="filter-row">
+        <label class="filter-label">Task Type</label>
+        <select id="f-type" class="filter-select"><option value="">All Types</option></select>
+      </div>
+      <div class="filter-row">
+        <label class="filter-label">Status</label>
+        <select id="f-status" class="filter-select">
+          <option value="">All Statuses</option>
+          <option value="Pending">Pending</option>
+          <option value="Complete">Complete</option>
+        </select>
+      </div>
+      <div class="filter-row">
+        <label class="filter-label">Priority</label>
+        <select id="f-priority" class="filter-select"><option value="">All Priorities</option></select>
+      </div>
+      <button class="btn-reset" onclick="resetFilters()">↺ Reset Filters</button>
+    </div>
+    <div class="sidebar-load">
+      <!-- CHART COLOURS — sits above Load New File, inside sidebar -->
+      <div id="colour-panel" class="cp-collapsed" style="padding:14px 0 12px;border-bottom:1px solid rgba(255,255,255,0.08);margin-bottom:14px">
+        <div id="colour-panel-header" onclick="toggleColourPanel()">
+          <h4 style="margin-bottom:0">🎨 Chart Colours</h4>
+          <svg id="colour-panel-toggle-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <polyline points="18 15 12 9 6 15"/>
+          </svg>
+        </div>
+        <div id="colour-panel-body">
+          <div class="cp-group" style="margin-top:10px">
+            <div class="cp-group-label">SLA Performance</div>
+            <div class="cp-row">
+              <div class="cp-swatch" id="swatch-pass"><input type="color" id="cp-pass" oninput="updateColour('pass',this.value)"></div>
+              <span class="cp-label">Pass</span>
+              <span class="cp-hex" id="hex-pass">#0685b2</span>
+            </div>
+            <div class="cp-row">
+              <div class="cp-swatch" id="swatch-fail"><input type="color" id="cp-fail" oninput="updateColour('fail',this.value)"></div>
+              <span class="cp-label">Fail</span>
+              <span class="cp-hex" id="hex-fail">#e03150</span>
+            </div>
+            <div class="cp-row">
+              <div class="cp-swatch" id="swatch-pending"><input type="color" id="cp-pending" oninput="updateColour('pending',this.value)"></div>
+              <span class="cp-label">Pending</span>
+              <span class="cp-hex" id="hex-pending">#bbd437</span>
+            </div>
+          </div>
+          <div class="cp-group">
+            <div class="cp-group-label">Task Overview</div>
+            <div class="cp-row">
+              <div class="cp-swatch" id="swatch-complete"><input type="color" id="cp-complete" oninput="updateColour('complete',this.value)"></div>
+              <span class="cp-label">Complete</span>
+              <span class="cp-hex" id="hex-complete">#07a1d8</span>
+            </div>
+            <div class="cp-row">
+              <div class="cp-swatch" id="swatch-ptask"><input type="color" id="cp-ptask" oninput="updateColour('ptask',this.value)"></div>
+              <span class="cp-label">Pending</span>
+              <span class="cp-hex" id="hex-ptask">#8ea129</span>
+            </div>
+          </div>
+          <button class="btn-cp-reset" onclick="resetColours()">↺ Reset to defaults</button>
+        </div>
+      </div>
+
+      <button class="btn-load-new" onclick="document.getElementById('file-input-new').click()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Load New File
+      </button>
+      <input type="file" id="file-input-new" accept=".csv">
+      <button class="btn-load-new" style="margin-top:8px;color:rgba(255,255,255,0.35);font-size:10px" onclick="clearMappingAndReload()" title="Clear saved column mapping">
+        ↺ Reset Column Mapping
+      </button>
+    </div>
+  </aside>
+
+  <main id="main">
+
+    <!-- SECTION 1: TASK OVERVIEW -->
+    <div class="section-header">
+      <h3>Task Overview</h3>
+      <div class="section-line"></div>
+      <span class="section-tag tag-blue">Complete vs Pending by Priority Group</span>
+    </div>
+    <div class="chart-row chart-row-3">
+      <div class="chart-card" style="border-top:3px solid var(--teal)">
+        <h4>P1 – P4 Tasks</h4>
+        <div class="chart-sub">SLA priorities · Complete vs Pending</div>
+        <div class="chart-wrap" style="height:220px"><canvas id="chart-p1p4"></canvas></div>
+      </div>
+      <div class="chart-card" style="border-top:3px solid var(--olive2)">
+        <h4>P5 &amp; P8 Tasks</h4>
+        <div class="chart-sub">Corrective &amp; Low Impact · Complete vs Pending</div>
+        <div class="chart-wrap" style="height:220px"><canvas id="chart-p5p8"></canvas></div>
+      </div>
+      <div class="chart-card" style="border-top:3px solid var(--cyan)">
+        <h4>P9 – P11 / PPM Tasks</h4>
+        <div class="chart-sub">Planned Maintenance · Complete vs Pending</div>
+        <div class="chart-wrap" style="height:220px"><canvas id="chart-p9ppm"></canvas></div>
+      </div>
+    </div>
+
+    <!-- SECTION 2: HIGH-LEVEL SLA -->
+    <div class="section-header">
+      <h3>P1–P4 Performance SLA</h3>
+      <div class="section-line"></div>
+      <span class="section-tag tag-lime">High Level · All P1–P4 Combined</span>
+    </div>
+    <div class="chart-row chart-row-3">
+      <div class="chart-card" style="border-top:3px solid var(--accent)">
+        <h4>Respond SLA</h4>
+        <div class="chart-sub">Pass · Fail · Pending across P1–P4</div>
+        <div class="chart-wrap" style="height:260px"><canvas id="chart-sla-hl-respond"></canvas></div>
+      </div>
+      <div class="chart-card" style="border-top:3px solid var(--accent)">
+        <h4>Contain SLA</h4>
+        <div class="chart-sub">Pass · Fail · Pending across P1–P4</div>
+        <div class="chart-wrap" style="height:260px"><canvas id="chart-sla-hl-contain"></canvas></div>
+      </div>
+      <div class="chart-card" style="border-top:3px solid var(--accent)">
+        <h4>Fix SLA</h4>
+        <div class="chart-sub">Pass · Fail · Pending across P1–P4</div>
+        <div class="chart-wrap" style="height:260px"><canvas id="chart-sla-hl-fix"></canvas></div>
+      </div>
+    </div>
+
+    <!-- SECTION 3: LOW-LEVEL SLA (vertical stack) -->
+    <div class="section-header">
+      <h3>Priority SLA Breakdown</h3>
+      <div class="section-line"></div>
+      <span class="section-tag tag-orange">Low Level · Per Priority P1–P4</span>
+    </div>
+    <div id="sla-ll-container"></div>
+
+  </main>
+</div>
+
+<script>
+// ╔══════════════════════════════════════════════════════════════════════╗
+// ║               EDITOR GUIDE — READ THIS FIRST                        ║
+// ║                                                                      ║
+// ║  This file is self-contained — no server needed, works in Chrome.   ║
+// ║  Use Ctrl+F in Notepad++ or Sublime Text to jump to any section.    ║
+// ║                                                                      ║
+// ║  SECTION A — SLA TARGETS                                            ║
+// ║    Change the SLA time limits (in minutes) for P1–P4.               ║
+// ║    Example: P1 Fix is 60 min (1 hour). Change to 90 if needed.      ║
+// ║                                                                      ║
+// ║  SECTION B — PRIORITY & STATUS                                      ║
+// ║    Add or remove priority codes (P1–P11).                           ║
+// ║    P6 and P7 are excluded by default — add them back here if ever   ║
+// ║    needed. Also defines what counts as Pending vs Complete.          ║
+// ║                                                                      ║
+// ║  SECTION C — CHART COLOURS                                          ║
+// ║    Change the slice colours for Pass/Fail/Pending/Complete.         ║
+// ║    Use any hex code. Preview at: htmlcolorcodes.com                  ║
+// ║                                                                      ║
+// ║  SECTION D — CSV COLUMN NAMES (in HTML above, not here)            ║
+// ║    Columns are mapped automatically via the mapping screen.          ║
+// ║    REQUIRED_COLUMNS defines the expected default names.              ║
+// ║    If your CSV uses different names, the mapping screen handles it.  ║
+// ║                                                                      ║
+// ║  SECTION E — BRANDING TEXT  (in HTML above the script)             ║
+// ║    Change the dashboard title, subtitle, and logo URL.              ║
+// ║    The top bar logo can also be replaced with a base64 image.        ║
+// ║                                                                      ║
+// ║  SECTION F — FILTER LABELS  (in HTML above the script)             ║
+// ║    Rename the sidebar filter labels (Date From, Contract, etc).     ║
+// ║                                                                      ║
+// ║  CHART SUMMARY TABLES                                               ║
+// ║    A small table is rendered below every donut and pie chart.        ║
+// ║    It shows label, count, and % for each slice.                      ║
+// ║    Style: search for .chart-summary-table in the <style> block.     ║
+// ║                                                                      ║
+// ║  HOVER TOOLTIP                                                       ║
+// ║    Hovering any slice shows a per-priority breakdown tooltip.        ║
+// ║    Style: search for #chart-tooltip in the <style> block.           ║
+// ║    Logic: see buildTooltipData() and showTooltip() functions.        ║
+// ╚══════════════════════════════════════════════════════════════════════╝
+
+// ── SECTION A: SLA TARGETS ──────────────────────────────────────────
+// All values are in MINUTES.
+// P1: Respond 10 min, Contain 30 min, Fix 60 min (1 hour)
+// P2: Respond 30 min, Contain 90 min, Fix 120 min (2 hours)
+// P3: Respond 90 min, Contain 240 min, Fix 1440 min (24 hours)
+// P4: Respond 120 min, Contain 1440 min (24h), Fix 5760 min (4 days)
+// To change: update the numbers below. Example: fix: 120 means 2 hours.
+const SLA_TARGETS = {
+  P1: { respond: 10,  contain: 30,   fix: 60   },
+  P2: { respond: 30,  contain: 90,   fix: 120  },
+  P3: { respond: 90,  contain: 240,  fix: 1440 },
+  P4: { respond: 120, contain: 1440, fix: 5760 }
+};
+
+// ── SECTION B: PRIORITY & STATUS ────────────────────────────────────
+// ALLOWED_PRIORITIES: only these priority codes appear in the dashboard.
+// P6 and P7 are intentionally excluded. To add one back, just include it.
+// Example: add 'P6' → ['P1','P2','P3','P4','P5','P6','P8','P9','P10','P11']
+const ALLOWED_PRIORITIES  = ['P1','P2','P3','P4','P5','P8','P9','P10','P11'];
+
+// PENDING_STATUSES: raw Status column values that count as "Pending".
+// If your system uses different words (e.g. 'OPEN'), add them here.
+const PENDING_STATUSES    = ['ACTIVE','ASSIGNED'];
+
+// COMPLETE_STATUSES: raw Status column values that count as "Complete".
+const COMPLETE_STATUSES   = ['COMPLETE'];
+
+// ── SECTION C: CHART COLOURS ─────────────────────────────────────────
+// These control the colours of the chart slices.
+// Use any hex colour code. You can preview hex colours at: htmlcolorcodes.com
+let C_PASS     = '#0685b2'; // SLA Pass   — teal blue
+let C_FAIL     = '#e03150'; // SLA Fail   — red
+let C_PENDING  = '#bbd437'; // SLA Pending / Task Pending — lime green
+let C_COMPLETE = '#07a1d8'; // Task Complete — light blue
+let C_PTASK    = '#8ea129'; // Task Pending (donut) — olive green
+const SURFACE    = '#ffffff'; // Chart background (border between slices)
+const MUTED_C    = '#6b7a92'; // Legend text colour
+const TEXT_C     = '#1a2433'; // Label text colour
+
+// ── GRADIENT PLUGIN ───────────────────────────────────────────────────
+// Matches PowerPoint gradient preset:
+//   Type: Linear | Angle: 315° | Brightness: -25% on dark stop
+// Each slice gets a diagonal gradient (top-right → bottom-left):
+//   dark shade (-25% brightness) at top-right corner
+//   full colour at bottom-left corner
+// Applied per-slice using the slice's bounding arc for correct positioning.
+
+function hexToRgb(hex) {
+  const h = hex.replace('#','');
+  return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];
+}
+// Apply brightness offset (negative = darker), matching PPT -25% brightness
+function applyBrightness(hex, pct) {
+  const [r,g,b] = hexToRgb(hex);
+  const f = 1 + pct / 100;  // -25% → factor 0.75
+  return `rgb(${Math.round(Math.min(255,Math.max(0,r*f)))},${Math.round(Math.min(255,Math.max(0,g*f)))},${Math.round(Math.min(255,Math.max(0,b*f)))})`;
+}
+
+const gradientSlicePlugin = {
+  id: 'gradientSlice',
+  beforeDraw(chart) {
+    const type = chart.config.type;
+    if (type !== 'doughnut' && type !== 'pie') return;
+    const ctx     = chart.ctx;
+    const dataset = chart.data.datasets[0];
+    const meta    = chart.getDatasetMeta(0);
+    if (!meta.data || !meta.data.length) return;
+    const arc0 = meta.data[0]; if (!arc0) return;
+
+    const cx     = arc0.x;
+    const cy     = arc0.y;
+    const outerR = arc0.outerRadius;
+
+    // 315° in PPT = measured clockwise from top
+    // In canvas coordinates: 315° clockwise from top = 45° from positive X axis
+    // Direction: from top-right (light) to bottom-left (dark) — matching PPT 315°
+    const angleRad = (315 - 90) * Math.PI / 180; // convert PPT angle to canvas
+    const dx = Math.cos(angleRad) * outerR;
+    const dy = Math.sin(angleRad) * outerR;
+
+    // Gradient runs across the full chart circle
+    // x0,y0 = start point (full colour side — bottom-left)
+    // x1,y1 = end point   (dark side — top-right)
+    const x0 = cx - dx, y0 = cy - dy;  // full colour
+    const x1 = cx + dx, y1 = cy + dy;  // dark (-25% brightness)
+
+    dataset.backgroundColor = dataset._originalColors.map(hex => {
+      if (!hex || typeof hex !== 'string' || !hex.startsWith('#')) return hex;
+      const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+      grad.addColorStop(0,    hex);                        // full colour at start
+      grad.addColorStop(0.60, hex);                        // hold full colour to 60%
+      grad.addColorStop(1,    applyBrightness(hex, -25));  // -25% brightness at end
+      return grad;
+    });
+  }
+};
+
+// Store original hex colours once at chart creation so gradient rebuilds on redraw
+function storeOriginalColors(dataset) {
+  if (!dataset._originalColors) dataset._originalColors = [...dataset.backgroundColor];
+}
+
+Chart.register(gradientSlicePlugin);
+
+
+
+let rawData = [], filteredData = [], charts = {};
+
+// ── CHART CONFIG BUILDERS ──
+function donutOpts() {
+  return {
+    responsive: true, maintainAspectRatio: false, cutout: '55%',
+    plugins: {
+      // Built-in tooltip disabled — we use our custom hover tooltip instead
+      tooltip: { enabled: false },
+      legend: { position: 'bottom', labels: { color: MUTED_C, font: { size: 11, family: 'DM Mono' }, boxWidth: 10, padding: 8 } },
+      leaderLabels: null, // explicitly disable leader lines on donuts
+      datalabels: {
+        display: ctx => {
+          const total = ctx.dataset.data.reduce((a,b)=>a+b,0);
+          return total > 0 && Math.round(ctx.dataset.data[ctx.dataIndex]/total*100) >= 4;
+        },
+        color: '#fff', font: { size: 11, weight: '700', family: 'DM Mono' },
+        formatter: (val, ctx) => {
+          const total = ctx.dataset.data.reduce((a,b)=>a+b,0);
+          return total > 0 ? Math.round(val/total*100)+'%' : '';
+        }
+      }
+    }
+  };
+}
+
+// Full pie with outside labels + leader lines via custom plugin
+function pieOptsWithLeaders(labels, colors) {
+  return {
+    responsive: true, maintainAspectRatio: false,
+    // Increased padding gives leader line labels enough room outside the pie
+    // so they don't overlap the summary table below. Adjust if needed.
+    layout: { padding: { top: 52, bottom: 52, left: 90, right: 90 } },
+    plugins: {
+      // Built-in tooltip disabled — we use our custom hover tooltip instead
+      tooltip: { enabled: false },
+      legend: { display: false },
+      datalabels: { display: false },
+      leaderLabels: { labels, colors }
+    }
+  };
+}
+
+// Custom plugin: draws outside labels with leader lines
+const leaderLabelPlugin = {
+  id: 'leaderLabels',
+  afterDraw(chart) {
+    const { ctx, chartArea, data } = chart;
+    if (!chart.options.plugins.leaderLabels?.labels) return;
+    const extLabels = chart.options.plugins.leaderLabels.labels;
+    const extColors = chart.options.plugins.leaderLabels.colors;
+    const dataset   = data.datasets[0];
+    const total     = dataset.data.reduce((a,b) => a+b, 0);
+    if (total === 0) return;
+
+    const meta = chart.getDatasetMeta(0);
+    const cx   = (chartArea.left + chartArea.right) / 2;
+    const cy   = (chartArea.top  + chartArea.bottom) / 2;
+
+    ctx.save();
+    ctx.font = '600 12px DM Mono, monospace';
+    ctx.textBaseline = 'middle';
+
+    meta.data.forEach((arc, i) => {
+      const val = dataset.data[i];
+      if (val === 0) return;
+      const pct = Math.round(val / total * 100);
+      if (pct < 2) return;
+
+      const midAngle  = (arc.startAngle + arc.endAngle) / 2;
+      const outerR    = arc.outerRadius;
+      const cosA      = Math.cos(midAngle);
+      const sinA      = Math.sin(midAngle);
+      const elbow     = outerR + 18;
+      const tip       = outerR + 38;
+      const lineEndX  = cx + cosA * tip;
+      const lineEndY  = cy + sinA * tip;
+      const elbowX    = cx + cosA * elbow;
+      const elbowY    = cy + sinA * elbow;
+      const isRight   = cosA >= 0;
+      const labelPad  = 8;
+      const labelX    = lineEndX + (isRight ? labelPad : -labelPad);
+      const align     = isRight ? 'left' : 'right';
+      const color     = extColors ? extColors[i] : dataset.backgroundColor[i];
+      const labelName = extLabels ? extLabels[i] : (data.labels ? data.labels[i] : '');
+      const text      = `${labelName}: ${pct}%`;
+
+      // leader line
+      ctx.beginPath();
+      ctx.moveTo(cx + cosA * outerR, cy + sinA * outerR);
+      ctx.lineTo(elbowX, elbowY);
+      ctx.lineTo(lineEndX, lineEndY);
+      ctx.strokeStyle = color;
+      ctx.lineWidth   = 1.8;
+      ctx.stroke();
+
+      // dot at end of line
+      ctx.beginPath();
+      ctx.arc(lineEndX, lineEndY, 3, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+
+      // measure text for background pill
+      ctx.font = '600 12px DM Mono, monospace';
+      const tw = ctx.measureText(text).width;
+      const th = 16;
+      const bx = isRight ? labelX - 3 : labelX - tw - 3;
+
+      // white background pill for readability
+      ctx.fillStyle   = 'rgba(255,255,255,0.92)';
+      ctx.strokeStyle = color;
+      ctx.lineWidth   = 1;
+      const rx = 4;
+      ctx.beginPath();
+      ctx.roundRect(bx, lineEndY - th/2 - 2, tw + 6, th + 4, rx);
+      ctx.fill();
+      ctx.stroke();
+
+      // label text
+      ctx.fillStyle = TEXT_C;
+      ctx.textAlign = align;
+      ctx.fillText(text, labelX, lineEndY);
+    });
+    ctx.restore();
+  }
+};
+Chart.register(leaderLabelPlugin);
+
+// ── DATA HELPERS ──
+function parseDate(str) {
+  if (!str || !str.trim()) return null;
+  const m = str.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})/);
+  if (m) return new Date(+m[3], +m[2]-1, +m[1], +m[4], +m[5]);
+  const d = new Date(str.trim());
+  return isNaN(d) ? null : d;
+}
+
+function normalisePriority(raw) {
+  if (!raw) return null;
+  const m = raw.trim().toUpperCase().match(/^(P\d{1,2})/);
+  if (!m) return null;
+  return ALLOWED_PRIORITIES.includes(m[1]) ? m[1] : null;
+}
+
+function getSLAKey(pKey) {
+  return ['P1','P2','P3','P4'].includes(pKey) ? pKey : null;
+}
+
+function getPriorityGroup(pKey) {
+  if (!pKey) return null;
+  if (['P1','P2','P3','P4'].includes(pKey)) return 'p1p4';
+  if (['P5','P8'].includes(pKey))           return 'p5p8';
+  if (['P9','P10','P11'].includes(pKey))    return 'p9ppm';
+  return null;
+}
+
+function computeSLA(row, pKey) {
+  const slaKey = getSLAKey(pKey);
+  if (!slaKey) return { hasSLA: false };
+  const sla        = SLA_TARGETS[slaKey];
+  const taskDate   = parseDate(col(row, 'col_task_date'));
+  const respondD   = parseDate(col(row, 'col_respond_date'));
+  const containD   = parseDate(col(row, 'col_contain_date'));
+  const fixD       = parseDate(col(row, 'col_fix_date'));
+  const now        = new Date();
+  const isComplete = COMPLETE_STATUSES.includes(col(row, 'col_status').trim().toUpperCase());
+
+  // Logic matches Excel formula exactly:
+  // If status = Complete:
+  //   - no date recorded → always FAIL (task done but no timestamp = breach)
+  //   - date recorded    → compare against deadline → pass or fail
+  // If status != Complete (still open):
+  //   - no date recorded → check if deadline has already passed → fail or pending
+  //   - date recorded    → compare against deadline → pass or fail
+  function check(actual, limitMin) {
+    if (!taskDate) return 'pending';
+    const deadline = new Date(taskDate.getTime() + limitMin * 60000);
+    if (!actual) {
+      if (isComplete) return 'fail';          // Complete but no date = Fail
+      return now > deadline ? 'fail' : 'pending'; // Open: expired = Fail, not yet = Pending
+    }
+    return actual <= deadline ? 'pass' : 'fail';
+  }
+
+  return {
+    hasSLA: true, slaKey,
+    respond: check(respondD, sla.respond),
+    contain: check(containD, sla.contain),
+    fix:     check(fixD,     sla.fix)
+  };
+}
+
+// ── SECTION D: CSV COLUMN NAMES ─────────────────────────────────────
+// Column names are now handled automatically via the mapping screen.
+// If you need to change defaults, update REQUIRED_COLUMNS above.
+function processRow(row) {
+  const pKey          = normalisePriority(col(row, 'col_priority'));
+  row._pKey           = pKey;
+  row._excluded       = pKey === null;
+  row._taskDate       = parseDate(col(row, 'col_task_date'));
+  row._statusRaw      = col(row, 'col_status').trim().toUpperCase();
+  row._isComplete     = COMPLETE_STATUSES.includes(row._statusRaw);
+  row._isPending      = PENDING_STATUSES.includes(row._statusRaw);
+  row._isPPM          = col(row, 'col_task_type').trim().toUpperCase() === 'PPM';
+  row._priorityGroup  = row._isPPM && !['P1','P2','P3','P4','P5','P8'].includes(pKey)
+    ? 'p9ppm' : getPriorityGroup(pKey);
+  row._sla            = computeSLA(row, pKey);
+  row._contract       = col(row, 'col_contract').trim();
+  row._project        = col(row, 'col_project').trim();
+  return row;
+}
+
+// ── COLUMN MAPPING SYSTEM ────────────────────────────────────────────
+// These are the columns the dashboard needs, with descriptions shown to
+// the user if a column can't be auto-matched.
+const REQUIRED_COLUMNS = [
+  { key: 'col_task_date',    default: 'Task Date',         label: 'Task Date',         desc: 'Date the work order was created/opened' },
+  { key: 'col_status',       default: 'Status',            label: 'Status',            desc: 'e.g. Active, Assigned, Complete' },
+  { key: 'col_priority',     default: 'Priority',          label: 'Priority',          desc: 'e.g. P1, P2 ... P11' },
+  { key: 'col_task_type',    default: 'Task Type',         label: 'Task Type',         desc: 'e.g. PPM, Breakdown, Corrective' },
+  { key: 'col_respond_date', default: 'User Defined Date', label: 'Respond Date',      desc: 'Date/time someone responded to the task' },
+  { key: 'col_contain_date', default: 'Contain Date',      label: 'Contain Date',      desc: 'Date/time the issue was contained' },
+  { key: 'col_fix_date',     default: 'Fix Date',          label: 'Fix Date',          desc: 'Date/time the issue was fixed/closed' },
+  { key: 'col_contract',     default: 'Contract',          label: 'Contract',          desc: 'Contract reference (used in Contract filter)' },
+  { key: 'col_project',      default: 'Supplier Name',     label: 'Project / Supplier',desc: 'Supplier or project name (used in Project filter)' },
+];
+
+const LS_KEY = 'wo_dashboard_col_mapping_v1';
+
+// Load saved mapping from localStorage
+function loadSavedMapping() {
+  try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; }
+  catch { return {}; }
+}
+
+// Save mapping to localStorage
+function saveMapping(mapping) {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(mapping)); } catch {}
+}
+
+// Get the active column mapping (saved or defaults)
+function getActiveMapping() {
+  const saved = loadSavedMapping();
+  const result = {};
+  REQUIRED_COLUMNS.forEach(c => {
+    result[c.key] = saved[c.key] || c.default;
+  });
+  return result;
+}
+
+// col() helper — get a value from a row using the mapped column name
+function col(row, key) {
+  return row[colMap[key]] || '';
+}
+
+let colMap = getActiveMapping(); // initialise with saved or default mapping
+let pendingCSVText = '';
+let pendingFileName = '';
+
+// ── LOAD CSV — entry point ──────────────────────────────────────────
+function loadCSV(text, fileName) {
+  pendingCSVText = text;
+  pendingFileName = fileName;
+
+  const parsed = Papa.parse(text, { header: true, skipEmptyLines: true, trimHeaders: true });
+  const csvHeaders = parsed.meta.fields || [];
+
+  const saved = loadSavedMapping();
+  const hasSaved = Object.keys(saved).length > 0;
+
+  // Check if saved mapping columns all exist in this CSV
+  const savedStillValid = hasSaved && REQUIRED_COLUMNS.every(c => {
+    const mappedCol = saved[c.key] || c.default;
+    return csvHeaders.includes(mappedCol);
+  });
+
+  if (savedStillValid) {
+    // All good — use saved mapping and go straight to dashboard
+    colMap = getActiveMapping();
+    finishLoadCSV(parsed.data);
+  } else {
+    // Show mapping screen
+    showMappingScreen(csvHeaders, saved);
+  }
+}
+
+// Show the mapping screen with dropdowns
+function showMappingScreen(csvHeaders, saved) {
+  const container = document.getElementById('mapping-rows');
+  container.innerHTML = '';
+
+  REQUIRED_COLUMNS.forEach(c => {
+    const savedVal  = saved[c.key] || '';
+    const exactMatch = csvHeaders.includes(c.default);
+    const currentVal = savedVal && csvHeaders.includes(savedVal) ? savedVal
+                     : exactMatch ? c.default : '';
+
+    const matchClass  = currentVal ? 'matched' : 'unmatched';
+    const matchBadge  = currentVal
+      ? `<span class="match-badge ok">✓ Auto-matched</span>`
+      : `<span class="match-badge warn">⚠ Select below</span>`;
+
+    const options = csvHeaders.map(h =>
+      `<option value="${h}" ${h === currentVal ? 'selected' : ''}>${h}</option>`
+    ).join('');
+
+    container.innerHTML += `
+      <div class="mapping-row">
+        <div class="mapping-need">
+          <strong>${c.label} ${matchBadge}</strong>
+          <span>${c.desc}</span>
+        </div>
+        <select class="mapping-select ${matchClass}" id="map_${c.key}"
+                onchange="this.className='mapping-select matched'">
+          <option value="">— select column —</option>
+          ${options}
+        </select>
+      </div>`;
+  });
+
+  document.getElementById('upload-screen').style.display = 'none';
+  document.getElementById('mapping-screen').classList.add('active');
+}
+
+// Confirm mapping, save to localStorage, load dashboard
+function confirmMapping() {
+  const newMapping = {};
+  let allSelected = true;
+
+  REQUIRED_COLUMNS.forEach(c => {
+    const el = document.getElementById(`map_${c.key}`);
+    if (el && el.value) {
+      newMapping[c.key] = el.value;
+    } else {
+      allSelected = false;
+      if (el) el.classList.add('unmatched');
+    }
+  });
+
+  if (!allSelected) {
+    alert('Please select a column for each field marked ⚠ before continuing.');
+    return;
+  }
+
+  saveMapping(newMapping);
+  colMap = newMapping;
+
+  document.getElementById('mapping-screen').classList.remove('active');
+
+  const parsed = Papa.parse(pendingCSVText, { header: true, skipEmptyLines: true, trimHeaders: true });
+  finishLoadCSV(parsed.data);
+}
+
+// Clear saved mapping and go back to upload screen
+function clearMappingAndReload() {
+  try { localStorage.removeItem(LS_KEY); } catch {}
+  document.getElementById('mapping-screen').classList.remove('active');
+  document.getElementById('upload-screen').style.display = 'flex';
+  pendingCSVText = '';
+  pendingFileName = '';
+}
+
+// Finish loading after mapping is confirmed
+function finishLoadCSV(rows) {
+  rawData = rows.map(processRow).filter(r => {
+    if (r._excluded) return false;
+    if (r._taskDate && r._taskDate.getFullYear() < 2026) return false;
+    return true;
+  });
+  const el = document.getElementById('file-name-display');
+  if (el) el.textContent = pendingFileName || 'Loaded';
+  populateFilters();
+  applyFilters();
+  document.getElementById('upload-screen').style.display = 'none';
+}
+
+// ── FILTERS ──
+function populateFilters() {
+  const contracts  = [...new Set(rawData.map(r => r._contract).filter(Boolean))].sort();
+  const projects   = [...new Set(rawData.map(r => r._project).filter(Boolean))].sort();
+  const types      = [...new Set(rawData.map(r => col(r, 'col_task_type').trim()).filter(Boolean))].sort();
+  const priorities = ALLOWED_PRIORITIES.filter(p => rawData.some(r => r._pKey === p));
+  fillSelect('f-contract', contracts);
+  fillSelect('f-project',  projects);
+  fillSelect('f-type',     types);
+  fillSelect('f-priority', priorities);
+  const dates = rawData.map(r => r._taskDate).filter(Boolean).sort((a,b)=>a-b);
+  if (dates.length) {
+    const from = dates[0].getFullYear() < 2026 ? new Date('2026-01-01') : dates[0];
+    document.getElementById('f-date-from').value = toDateInput(from);
+    document.getElementById('f-date-to').value   = toDateInput(dates[dates.length-1]);
+  } else {
+    document.getElementById('f-date-from').value = '2026-01-01';
+  }
+  ['f-contract','f-project','f-type','f-status','f-priority','f-date-from','f-date-to'].forEach(id =>
+    document.getElementById(id).addEventListener('change', applyFilters)
+  );
+}
+
+function fillSelect(id, opts) {
+  const el = document.getElementById(id);
+  const first = el.options[0].outerHTML;
+  el.innerHTML = first;
+  opts.forEach(o => { const opt = document.createElement('option'); opt.value = o; opt.textContent = o; el.appendChild(opt); });
+}
+
+function toDateInput(d) { return d.toISOString().split('T')[0]; }
+
+function resetFilters() {
+  ['f-contract','f-project','f-type','f-priority','f-status'].forEach(id => document.getElementById(id).value = '');
+  const dates = rawData.map(r => r._taskDate).filter(Boolean).sort((a,b)=>a-b);
+  if (dates.length) {
+    const from = dates[0].getFullYear() < 2026 ? new Date('2026-01-01') : dates[0];
+    document.getElementById('f-date-from').value = toDateInput(from);
+    document.getElementById('f-date-to').value   = toDateInput(dates[dates.length-1]);
+  }
+  applyFilters();
+}
+
+function applyFilters() {
+  const contract = document.getElementById('f-contract').value;
+  const project  = document.getElementById('f-project').value;
+  const type     = document.getElementById('f-type').value;
+  const statusF  = document.getElementById('f-status').value;
+  const priority = document.getElementById('f-priority').value;
+  const fromVal  = document.getElementById('f-date-from').value;
+  const toVal    = document.getElementById('f-date-to').value;
+  const from     = fromVal ? new Date(fromVal) : new Date('2026-01-01');
+  const to       = toVal   ? new Date(toVal + 'T23:59:59') : null;
+
+  filteredData = rawData.filter(r => {
+    if (contract && r._contract !== contract)               return false;
+    if (project  && r._project  !== project)                return false;
+    if (type     && col(r, 'col_task_type').trim() !== type)   return false;
+    if (priority && r._pKey !== priority)                   return false;
+    if (statusF === 'Pending'  && !r._isPending)            return false;
+    if (statusF === 'Complete' && !r._isComplete)           return false;
+    if (r._taskDate && r._taskDate < from)                  return false;
+    if (to && r._taskDate && r._taskDate > to)              return false;
+    return true;
+  });
+  renderDashboard();
+}
+
+// ── CHART SUMMARY TABLE BUILDER ─────────────────────────────────────
+// Builds the small data table rendered below every donut and pie chart.
+// labels[]  — slice names  e.g. ['Pass','Fail','Pending']
+// values[]  — counts       e.g. [303, 323, 4]
+// colors[]  — hex codes matching each slice
+// Returns an HTML string. To change table layout, edit the template here
+// and the .chart-summary-table CSS in the <style> block above.
+function buildSummaryTable(labels, values, colors) {
+  const total = values.reduce((a,b) => a+b, 0);
+  if (total === 0) return '';
+  const rows = labels.map((lbl, i) => {
+    const pct = total > 0 ? Math.round(values[i] / total * 100) : 0;
+    return `<tr>
+      <td><span class="cs-label">
+        <span class="cs-dot" style="background:${colors[i]}"></span>${lbl}
+        <span class="cs-pct">(${pct}%)</span>
+      </span></td>
+      <td>${values[i].toLocaleString()}</td>
+    </tr>`;
+  }).join('');
+  return `<table class="chart-summary-table">
+    <thead><tr><th>Category</th><th>Count</th></tr></thead>
+    <tbody>${rows}</tbody>
+    <tfoot><tr class="cs-total"><td>Total</td><td>${total.toLocaleString()}</td></tr></tfoot>
+  </table>`;
+}
+
+// ── TOOLTIP ENGINE ───────────────────────────────────────────────────
+// Shows a per-priority breakdown tooltip when hovering any chart slice.
+// tooltipDataMap: object keyed by chart canvas ID, storing breakdown data
+//   built at render time so hover lookup is instant (no re-filtering).
+// To change tooltip appearance, edit #chart-tooltip in the <style> block.
+const tooltipDataMap = {};
+const ttEl = () => document.getElementById('chart-tooltip');
+
+// Store tooltip breakdown data for a chart
+// chartId  — canvas element ID
+// sliceKey — 'pass' | 'fail' | 'pending' | 'complete' | 'pending_task' etc.
+// title    — displayed in tooltip header  e.g. "Pass — Respond SLA"
+// rows[]   — [{ label, count }]  e.g. [{ label:'P1', count:34 }]
+function registerTooltip(chartId, breakdowns) {
+  // breakdowns: array indexed by slice position
+  // e.g. index 0 = Pass breakdown, index 1 = Fail breakdown, etc.
+  tooltipDataMap[chartId] = breakdowns;
+}
+
+function showTooltip(e, chartId, sliceIndex) {
+  const data = tooltipDataMap[chartId];
+  if (!data || !data[sliceIndex]) { hideTooltip(); return; }
+  const bd = data[sliceIndex];
+  if (!bd.rows || bd.rows.length === 0) { hideTooltip(); return; }
+  const tt = ttEl();
+  const rowsHtml = bd.rows.map(r =>
+    `<div class="tt-row"><span>${r.label}</span><span>${r.count.toLocaleString()} task${r.count !== 1 ? 's' : ''}</span></div>`
+  ).join('');
+  tt.innerHTML = `<div class="tt-title">${bd.title}</div>${rowsHtml}`;
+  tt.style.display = 'block';
+  positionTooltip(e);
+}
+
+function positionTooltip(e) {
+  const tt = ttEl();
+  const pad = 14;
+  let x = e.clientX + pad;
+  let y = e.clientY + pad;
+  // Prevent going off right edge
+  if (x + 240 > window.innerWidth) x = e.clientX - 240 - pad;
+  // Prevent going off bottom
+  if (y + tt.offsetHeight > window.innerHeight) y = e.clientY - tt.offsetHeight - pad;
+  tt.style.left = x + 'px';
+  tt.style.top  = y + 'px';
+}
+
+function hideTooltip() {
+  ttEl().style.display = 'none';
+}
+
+// Attach hover listeners to a chart canvas after it is created
+// chartId  — canvas element ID
+// chart    — Chart.js instance
+function attachTooltipListeners(chartId, chart) {
+  const canvas = chart.canvas;
+  canvas.addEventListener('mousemove', e => {
+    const pts = chart.getElementsAtEventForMode(e, 'nearest', { intersect: true }, false);
+    if (pts.length) {
+      showTooltip(e, chartId, pts[0].index);
+    } else {
+      hideTooltip();
+    }
+  });
+  canvas.addEventListener('mouseleave', hideTooltip);
+}
+
+// ── CHART HELPERS ──
+Chart.register(ChartDataLabels);
+
+function mkChart(id, config) {
+  if (charts[id]) { charts[id].destroy(); delete charts[id]; }
+  const ctx = document.getElementById(id);
+  if (!ctx) return null;
+  // Store original hex colours before gradient plugin replaces them
+  if (config.data && config.data.datasets) {
+    config.data.datasets.forEach(ds => storeOriginalColors(ds));
+  }
+  charts[id] = new Chart(ctx, config);
+  return charts[id];
+}
+
+// donutChart — renders a donut chart + summary table + tooltip + drill-through
+function donutChart(id, labels, values, colors, tooltipBreakdowns, drillGetRows) {
+  const chart = mkChart(id, {
+    type: 'doughnut',
+    data: { labels, datasets: [{ data: values, backgroundColor: colors, borderWidth: 2, borderColor: SURFACE }] },
+    options: donutOpts()
+  });
+  const canvas = document.getElementById(id);
+  if (canvas) {
+    const chartWrap = canvas.parentElement;
+    const existing  = chartWrap.nextElementSibling;
+    if (existing && existing.classList.contains('chart-summary-table')) existing.remove();
+    chartWrap.insertAdjacentHTML('afterend', buildSummaryTable(labels, values, colors));
+  }
+  if (chart && tooltipBreakdowns) {
+    registerTooltip(id, tooltipBreakdowns);
+    attachTooltipListeners(id, chart);
+  }
+  if (chart && drillGetRows) attachDrillClick(id, chart, drillGetRows);
+}
+
+// pieChartWithLeaders — renders a pie chart with leader lines + summary table + tooltip + drill-through
+function pieChartWithLeaders(id, labels, values, colors, tooltipBreakdowns, drillGetRows) {
+  const chart = mkChart(id, {
+    type: 'pie',
+    data: { labels, datasets: [{ data: values, backgroundColor: colors, borderWidth: 2, borderColor: SURFACE }] },
+    options: pieOptsWithLeaders(labels, colors)
+  });
+  const canvas = document.getElementById(id);
+  if (canvas) {
+    const chartWrap = canvas.parentElement;
+    const existing  = chartWrap.nextElementSibling;
+    if (existing && existing.classList.contains('chart-summary-table')) existing.remove();
+    chartWrap.insertAdjacentHTML('afterend', buildSummaryTable(labels, values, colors));
+  }
+  if (chart && tooltipBreakdowns) {
+    registerTooltip(id, tooltipBreakdowns);
+    attachTooltipListeners(id, chart);
+  }
+  if (chart && drillGetRows) attachDrillClick(id, chart, drillGetRows);
+}
+
+// ── RENDER ──
+function renderDashboard() {
+  const data  = filteredData;
+  const total = data.length;
+  const dates = data.map(r => r._taskDate).filter(Boolean).sort((a,b)=>a-b);
+  document.getElementById('meta-info').textContent =
+    `${total.toLocaleString()} records${dates.length ? ` · ${toDateInput(dates[0])} → ${toDateInput(dates[dates.length-1])}` : ''}`;
+
+  // Section 1: task overview donuts
+  renderGroupDonut('chart-p1p4',  data.filter(r => r._priorityGroup === 'p1p4'));
+  renderGroupDonut('chart-p5p8',  data.filter(r => r._priorityGroup === 'p5p8'));
+  renderGroupDonut('chart-p9ppm', data.filter(r => r._priorityGroup === 'p9ppm'));
+
+  // Section 2: high-level SLA — donut with built-in labels
+  const slaRows = data.filter(r => r._sla.hasSLA);
+  renderSLADonut('chart-sla-hl-respond', slaRows, 'respond');
+  renderSLADonut('chart-sla-hl-contain', slaRows, 'contain');
+  renderSLADonut('chart-sla-hl-fix',     slaRows, 'fix');
+
+  // Section 3: low-level — pie with leader lines
+  renderLowLevelSLA(data);
+}
+
+// renderGroupDonut — Task Overview donuts (Section 1)
+// Tooltip shows per-priority breakdown of Complete/Pending tasks
+function renderGroupDonut(id, rows) {
+  const complete = rows.filter(r => r._isComplete).length;
+  const pending  = rows.filter(r => r._isPending).length;
+  const other    = rows.length - complete - pending;
+  const labels = ['Complete', 'Pending'];
+  const values = [complete, pending];
+  const colors = [C_COMPLETE, C_PTASK];
+  if (other > 0) { labels.push('Other'); values.push(other); colors.push('#d6dde8'); }
+
+  // Build per-priority breakdown for tooltip on each slice
+  const priorities = ['P1','P2','P3','P4','P5','P8','P9','P10','P11'];
+  const breakdowns = labels.map((lbl, i) => {
+    let sliceRows;
+    if (lbl === 'Complete')     sliceRows = rows.filter(r => r._isComplete);
+    else if (lbl === 'Pending') sliceRows = rows.filter(r => r._isPending);
+    else                        sliceRows = rows.filter(r => !r._isComplete && !r._isPending);
+    const pRows = priorities
+      .map(p => ({ label: p, count: sliceRows.filter(r => r._pKey === p).length }))
+      .filter(r => r.count > 0);
+    return { title: lbl + ' Tasks', rows: pRows };
+  });
+
+  donutChart(id, labels, values, colors, breakdowns, sliceIdx => {
+    const lbl = labels[sliceIdx];
+    let sliceRows;
+    if (lbl === 'Complete')     sliceRows = rows.filter(r => r._isComplete);
+    else if (lbl === 'Pending') sliceRows = rows.filter(r => r._isPending);
+    else                        sliceRows = rows.filter(r => !r._isComplete && !r._isPending);
+    const badgeType = lbl === 'Complete' ? 'pass' : lbl === 'Pending' ? 'pending' : 'other';
+    return { rows: sliceRows, title: 'Task Overview — ' + lbl, subtitle: sliceRows.length + ' tasks', badge: lbl, badgeType };
+  });
+}
+
+// renderSLADonut — High-level SLA donuts (Section 2)
+// Tooltip shows per-priority (P1–P4) count for each Pass/Fail/Pending slice
+function renderSLADonut(id, rows, type) {
+  const pass    = rows.filter(r => r._sla[type] === 'pass').length;
+  const fail    = rows.filter(r => r._sla[type] === 'fail').length;
+  const pending = rows.filter(r => r._sla[type] === 'pending').length;
+  const typeLabel = type.charAt(0).toUpperCase() + type.slice(1);
+
+  const sliceDefs = [
+    { label: 'Pass',    result: 'pass',    badgeType: 'pass' },
+    { label: 'Fail',    result: 'fail',    badgeType: 'fail' },
+    { label: 'Pending', result: 'pending', badgeType: 'pending' },
+  ];
+  const breakdowns = sliceDefs.map(sd => {
+    const sliceRows = rows.filter(r => r._sla[type] === sd.result);
+    const pRows = ['P1','P2','P3','P4']
+      .map(p => ({ label: p, count: sliceRows.filter(r => r._sla.slaKey === p).length }))
+      .filter(r => r.count > 0);
+    return { title: sd.label + ' — ' + typeLabel + ' SLA', rows: pRows };
+  });
+
+  donutChart(id, ['Pass','Fail','Pending'], [pass, fail, pending], [C_PASS, C_FAIL, C_PENDING], breakdowns, sliceIdx => {
+    const sd = sliceDefs[sliceIdx];
+    const sliceRows = rows.filter(r => r._sla[type] === sd.result);
+    return { rows: sliceRows, title: typeLabel + ' SLA — ' + sd.label, subtitle: 'All P1–P4 · ' + sliceRows.length + ' tasks', badge: sd.label, badgeType: sd.badgeType };
+  });
+}
+
+// renderSLAPieLL — Per-priority pie charts (Section 3)
+function renderSLAPieLL(id, rows, type, pKey) {
+  const pass    = rows.filter(r => r._sla[type] === 'pass').length;
+  const fail    = rows.filter(r => r._sla[type] === 'fail').length;
+  const pending = rows.filter(r => r._sla[type] === 'pending').length;
+  const total   = pass + fail + pending;
+  const typeLabel = type.charAt(0).toUpperCase() + type.slice(1);
+
+  const sliceDefs = [
+    { result: 'pass',    label: 'Pass',    badgeType: 'pass' },
+    { result: 'fail',    label: 'Fail',    badgeType: 'fail' },
+    { result: 'pending', label: 'Pending', badgeType: 'pending' },
+  ];
+  const breakdowns = sliceDefs.map(sd => {
+    const count = rows.filter(r => r._sla[type] === sd.result).length;
+    const pct   = total > 0 ? Math.round(count / total * 100) : 0;
+    return {
+      title: `${sd.label} — ${pKey} ${typeLabel} SLA`,
+      rows: [
+        { label: 'Tasks', count },
+        { label: 'of total', count: total ? `${pct}%` : '—' }
+      ]
+    };
+  });
+
+  pieChartWithLeaders(id, ['Pass','Fail','Pending'], [pass, fail, pending], [C_PASS, C_FAIL, C_PENDING], breakdowns, sliceIdx => {
+    const sd = sliceDefs[sliceIdx];
+    const sliceRows = rows.filter(r => r._sla[type] === sd.result);
+    return { rows: sliceRows, title: pKey + ' ' + typeLabel + ' SLA — ' + sd.label, subtitle: pKey + ' Priority · ' + sliceRows.length + ' tasks', badge: sd.label, badgeType: sd.badgeType };
+  });
+}
+
+function fmtMin(m) { return m < 60 ? m + ' min' : (m / 60) + ' hrs'; }
+
+function renderLowLevelSLA(data) {
+  const container = document.getElementById('sla-ll-container');
+  ['P1','P2','P3','P4'].forEach(p => ['respond','contain','fix'].forEach(t => {
+    const id = `chart-ll-${p}-${t}`;
+    if (charts[id]) { charts[id].destroy(); delete charts[id]; }
+  }));
+
+  container.innerHTML = ['P1','P2','P3','P4'].map(p => {
+    const rows = data.filter(r => r._sla.hasSLA && r._sla.slaKey === p);
+    const sla  = SLA_TARGETS[p];
+    const pNum = p.replace('P','');
+    return `
+    <div class="ll-group">
+      <div class="ll-group-header">
+        <span class="p-badge">${p}</span>
+        <span class="ll-title">Priority ${pNum} SLA</span>
+        <span class="ll-count">${rows.length} task${rows.length !== 1 ? 's' : ''}</span>
+      </div>
+      <div class="ll-sla-targets">
+        <div class="ll-sla-target">
+          <div class="t-label">Respond Target</div>
+          <div class="t-val">${sla.respond} min</div>
+        </div>
+        <div class="ll-sla-target">
+          <div class="t-label">Contain Target</div>
+          <div class="t-val">${fmtMin(sla.contain)}</div>
+        </div>
+        <div class="ll-sla-target">
+          <div class="t-label">Fix Target</div>
+          <div class="t-val">${fmtMin(sla.fix)}</div>
+        </div>
+      </div>
+      <div class="ll-pies">
+        <div>
+          <div class="ll-pie-label">Respond</div>
+          <div style="position:relative;height:360px"><canvas id="chart-ll-${p}-respond"></canvas></div>
+        </div>
+        <div>
+          <div class="ll-pie-label">Contain</div>
+          <div style="position:relative;height:360px"><canvas id="chart-ll-${p}-contain"></canvas></div>
+        </div>
+        <div>
+          <div class="ll-pie-label">Fix</div>
+          <div style="position:relative;height:360px"><canvas id="chart-ll-${p}-fix"></canvas></div>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  requestAnimationFrame(() => {
+    ['P1','P2','P3','P4'].forEach(p => {
+      const rows = data.filter(r => r._sla.hasSLA && r._sla.slaKey === p);
+      ['respond','contain','fix'].forEach(type => {
+        renderSLAPieLL(`chart-ll-${p}-${type}`, rows, type, p);
+      });
+    });
+  });
+}
+
+// ── DRILL-THROUGH ENGINE ─────────────────────────────────────────────
+// Handles click-to-detail on any chart slice.
+// drillRows      — the raw data rows for the currently open drill view
+// drillRowsFiltered — rows after search filter applied
+// drillSortCol   — currently sorted column index (-1 = none)
+// drillSortAsc   — sort direction
+
+let drillRows = [];
+let drillRowsFiltered = [];
+let drillSortCol = -1;
+let drillSortAsc = true;
+
+// Column definitions for the detail table.
+// label    — header text shown in the table
+// key(row) — function that returns the cell value from a row
+// render(v, row) — optional: returns HTML string for the cell
+// sortVal(row)   — optional: value used for sorting (defaults to key())
+const DRILL_COLS = [
+  {
+    label: 'Task ID',
+    key: r => col(r, 'col_task_date') ? (r['Task ID'] || r['task_id'] || r['TASK ID'] || '—') : '—',
+    render: v => `<span style="color:var(--teal);font-weight:600">${v}</span>`
+  },
+  {
+    label: 'Task Date',
+    key: r => col(r, 'col_task_date'),
+  },
+  {
+    label: 'Priority',
+    key: r => r._pKey || '—',
+    render: v => v !== '—' ? `<span class="pri-pill">${v}</span>` : '<span style="color:var(--muted)">—</span>'
+  },
+  {
+    label: 'Status',
+    key: r => r._statusRaw || '—',
+    render: (v, r) => {
+      const cls = r._isComplete ? 'complete' : r._isPending ? 'pending' : 'other';
+      const label = r._isComplete ? 'Complete' : r._isPending ? 'Pending' : v;
+      return `<span class="status-pill ${cls}">${label}</span>`;
+    }
+  },
+  {
+    label: 'Task Type',
+    key: r => col(r, 'col_task_type') || '—'
+  },
+  {
+    label: 'Category',
+    key: r => r['Category'] || r['category'] || r['CATEGORY'] || '—'
+  },
+  {
+    label: 'Task Date/Time',
+    key: r => col(r, 'col_task_date') || '—'
+  },
+  {
+    label: 'Respond Date',
+    key: r => col(r, 'col_respond_date') || '—'
+  },
+  {
+    label: 'Contain Date',
+    key: r => col(r, 'col_contain_date') || '—'
+  },
+  {
+    label: 'Fix Date',
+    key: r => col(r, 'col_fix_date') || '—'
+  },
+  {
+    label: 'Respond SLA',
+    key: r => r._sla.hasSLA ? r._sla.respond : null,
+    render: v => v === null ? `<span class="sla-pill na">N/A</span>`
+                            : `<span class="sla-pill ${v}">${v.charAt(0).toUpperCase()+v.slice(1)}</span>`
+  },
+  {
+    label: 'Contain SLA',
+    key: r => r._sla.hasSLA ? r._sla.contain : null,
+    render: v => v === null ? `<span class="sla-pill na">N/A</span>`
+                            : `<span class="sla-pill ${v}">${v.charAt(0).toUpperCase()+v.slice(1)}</span>`
+  },
+  {
+    label: 'Fix SLA',
+    key: r => r._sla.hasSLA ? r._sla.fix : null,
+    render: v => v === null ? `<span class="sla-pill na">N/A</span>`
+                            : `<span class="sla-pill ${v}">${v.charAt(0).toUpperCase()+v.slice(1)}</span>`
+  },
+  {
+    label: 'Contract',
+    key: r => r._contract || '—'
+  },
+  {
+    label: 'Project / Supplier',
+    key: r => r._project || '—'
+  },
+];
+
+// Open the drill panel with a filtered set of rows and context labels
+// rows      — array of data rows to display
+// title     — e.g. "Fix SLA — Fail"
+// subtitle  — e.g. "P2 Priority · 121 tasks"
+// badgeText — e.g. "Fail"
+// badgeType — 'pass' | 'fail' | 'pending' | 'other'
+function openDrillPanel(rows, title, subtitle, badgeText, badgeType) {
+  drillRows = rows;
+  drillRowsFiltered = [...rows];
+  drillSortCol = -1;
+  drillSortAsc = true;
+
+  // Update header
+  document.getElementById('drill-title').textContent    = title;
+  document.getElementById('drill-subtitle').textContent = subtitle + ' · Click any column header to sort';
+  const badge = document.getElementById('drill-badge');
+  badge.textContent  = badgeText;
+  badge.className    = `badge-${badgeType}`;
+
+  // Update stats bar
+  document.getElementById('ds-count').textContent   = rows.length.toLocaleString();
+  document.getElementById('ds-section').textContent  = title;
+  document.getElementById('ds-filter').textContent   = badgeText + ' (' + rows.length + ' records)';
+
+  // Clear search
+  document.getElementById('drill-search').value = '';
+
+  // Build table headers
+  document.getElementById('drill-thead').innerHTML =
+    '<tr>' + DRILL_COLS.map((c, i) =>
+      `<th onclick="sortDrillTable(${i})" title="Click to sort">${c.label}</th>`
+    ).join('') + '</tr>';
+
+  renderDrillTable();
+
+  // Show panel, hide tooltip
+  hideTooltip();
+  document.getElementById('drill-panel').classList.add('active');
+  // Scroll to top
+  document.getElementById('drill-table-wrap').scrollTop = 0;
+}
+
+// Close the panel and return to dashboard — no file reload
+function closeDrillPanel() {
+  document.getElementById('drill-panel').classList.remove('active');
+}
+
+// Render current drillRowsFiltered into the table body
+function renderDrillTable() {
+  const tbody = document.getElementById('drill-tbody');
+  const empty = document.getElementById('drill-empty');
+  const countEl = document.getElementById('drill-row-count');
+
+  if (drillRowsFiltered.length === 0) {
+    tbody.innerHTML = '';
+    empty.style.display = 'flex';
+    countEl.textContent = '0 results';
+    return;
+  }
+  empty.style.display = 'none';
+  countEl.textContent = drillRowsFiltered.length.toLocaleString() + ' rows';
+
+  tbody.innerHTML = drillRowsFiltered.map(r => {
+    const cells = DRILL_COLS.map(c => {
+      const v = c.key(r);
+      const html = c.render ? c.render(v, r) : (v === null || v === undefined ? '—' : String(v) || '—');
+      return `<td>${html}</td>`;
+    }).join('');
+    return `<tr>${cells}</tr>`;
+  }).join('');
+}
+
+// Live search across all visible cell values
+function filterDrillTable() {
+  const q = document.getElementById('drill-search').value.trim().toLowerCase();
+  if (!q) {
+    drillRowsFiltered = [...drillRows];
+  } else {
+    drillRowsFiltered = drillRows.filter(r =>
+      DRILL_COLS.some(c => {
+        const v = c.key(r);
+        return v !== null && String(v).toLowerCase().includes(q);
+      })
+    );
+  }
+  // Re-apply sort if active
+  if (drillSortCol >= 0) applyDrillSort();
+  else renderDrillTable();
+}
+
+// Sort by column index
+function sortDrillTable(colIdx) {
+  if (drillSortCol === colIdx) {
+    drillSortAsc = !drillSortAsc;
+  } else {
+    drillSortCol = colIdx;
+    drillSortAsc = true;
+  }
+  // Update header sort indicators
+  document.querySelectorAll('#drill-thead th').forEach((th, i) => {
+    th.classList.remove('sorted-asc','sorted-desc');
+    if (i === drillSortCol) th.classList.add(drillSortAsc ? 'sorted-asc' : 'sorted-desc');
+  });
+  applyDrillSort();
+}
+
+function applyDrillSort() {
+  const c = DRILL_COLS[drillSortCol];
+  drillRowsFiltered.sort((a, b) => {
+    let av = c.sortVal ? c.sortVal(a) : c.key(a);
+    let bv = c.sortVal ? c.sortVal(b) : c.key(b);
+    av = av === null || av === undefined ? '' : String(av).toLowerCase();
+    bv = bv === null || bv === undefined ? '' : String(bv).toLowerCase();
+    // Numeric sort if both look like numbers
+    const an = parseFloat(av), bn = parseFloat(bv);
+    if (!isNaN(an) && !isNaN(bn)) return drillSortAsc ? an - bn : bn - an;
+    return drillSortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+  });
+  renderDrillTable();
+}
+
+// Export the current filtered+sorted rows as a CSV download
+function exportDrillCSV() {
+  const headers = DRILL_COLS.map(c => `"${c.label}"`).join(',');
+  const rowsCsv = drillRowsFiltered.map(r =>
+    DRILL_COLS.map(c => {
+      const v = c.key(r);
+      const s = v === null || v === undefined ? '' : String(v);
+      return `"${s.replace(/"/g, '""')}"`;
+    }).join(',')
+  ).join('\n');
+  const blob = new Blob([headers + '\n' + rowsCsv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `drill_${Date.now()}.csv`;
+  a.click();
+}
+
+// ── ATTACH CLICK HANDLERS TO CHARTS ─────────────────────────────────
+// Called after each chart is created. Registers a click listener that
+// identifies which slice was clicked and opens the drill panel.
+// chartId   — canvas element ID
+// chart     — Chart.js instance
+// getRows   — function(sliceIndex) → { rows, title, subtitle, badge, badgeType }
+function attachDrillClick(chartId, chart, getRows) {
+  chart.canvas.addEventListener('click', e => {
+    const pts = chart.getElementsAtEventForMode(e, 'nearest', { intersect: true }, false);
+    if (!pts.length) return;
+    const info = getRows(pts[0].index);
+    if (!info || !info.rows) return;
+    openDrillPanel(info.rows, info.title, info.subtitle, info.badge, info.badgeType);
+  });
+  // Change cursor to pointer when over a slice
+  chart.canvas.addEventListener('mousemove', e => {
+    const pts = chart.getElementsAtEventForMode(e, 'nearest', { intersect: true }, false);
+    chart.canvas.style.cursor = pts.length ? 'pointer' : 'default';
+  });
+}
+
+
+document.getElementById('sidebar-toggle').addEventListener('click', () => {
+  document.getElementById('sidebar').classList.toggle('collapsed');
+  // trigger chart resize after transition
+  setTimeout(() => { Object.values(charts).forEach(c => c.resize()); }, 280);
+});
+
+// ── FILE HANDLING ──
+document.getElementById('drop-zone').addEventListener('click', () => document.getElementById('file-input').click());
+['file-input','file-input-new'].forEach(id => {
+  document.getElementById(id).addEventListener('change', e => {
+    const file = e.target.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => loadCSV(ev.target.result, file.name);
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+});
+const dz = document.getElementById('drop-zone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('dragover'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+dz.addEventListener('drop', e => {
+  e.preventDefault(); dz.classList.remove('dragover');
+  const file = e.dataTransfer.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => loadCSV(ev.target.result, file.name);
+  reader.readAsText(file);
+});
+document.body.addEventListener('dragover', e => {
+  if (document.getElementById('upload-screen').style.display === 'none') e.preventDefault();
+});
+document.body.addEventListener('drop', e => {
+  if (document.getElementById('upload-screen').style.display !== 'none') return;
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (!file || !file.name.endsWith('.csv')) return;
+  const reader = new FileReader();
+  reader.onload = ev => loadCSV(ev.target.result, file.name);
+  reader.readAsText(file);
+});
+
+// ── RESIZE: redraw charts when window resizes ──
+window.addEventListener('resize', () => {
+  Object.values(charts).forEach(c => { try { c.resize(); } catch(e){} });
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// PDF EXPORT
+// Captures the current #main scroll area as an image and outputs it
+// as an A4 portrait PDF using jsPDF + html2canvas.
+// The sidebar is hidden during capture so the PDF is clean.
+// ═══════════════════════════════════════════════════════════════════
+async function exportPDF() {
+  const btn = document.getElementById('btn-export-pdf');
+  btn.classList.add('exporting');
+  btn.innerHTML = `
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
+    </svg>
+    Preparing…`;
+
+  try {
+    // Hide sidebar (colour panel is inside it, hides automatically)
+    const sidebar      = document.getElementById('sidebar');
+    const metaBar      = document.getElementById('meta-bar');
+    const sidebarWas   = sidebar.style.display;
+
+    sidebar.style.display     = 'none';
+
+    // Temporarily make #main full-width and scroll to top
+    const mainEl    = document.getElementById('main');
+    const bodyRow   = document.getElementById('body-row');
+    const origOver  = mainEl.style.overflow;
+    const origH     = mainEl.style.height;
+    mainEl.style.overflow = 'visible';
+    mainEl.style.height   = 'auto';
+    bodyRow.style.overflow = 'visible';
+
+    // Capture the full scrollable content of #main
+    const canvas = await html2canvas(mainEl, {
+      scale: 1.8,              // higher = sharper text
+      useCORS: true,
+      backgroundColor: '#f0f4f8',
+      logging: false,
+      windowWidth: mainEl.scrollWidth,
+      windowHeight: mainEl.scrollHeight,
+      scrollX: 0,
+      scrollY: 0
+    });
+
+    // Restore hidden elements
+    mainEl.style.overflow  = origOver;
+    mainEl.style.height    = origH;
+    bodyRow.style.overflow = '';
+    sidebar.style.display     = sidebarWas;
+
+    // A4 dimensions in mm: 210 × 297
+    const { jsPDF } = window.jspdf;
+    const pdf       = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+    const pageW  = 210;  // A4 width  mm
+    const pageH  = 297;  // A4 height mm
+    const margin = 10;   // mm margins all round
+    const usableW = pageW - margin * 2;
+    const usableH = pageH - margin * 2;
+
+    // Scale image to fit the page width, then paginate vertically
+    const imgW    = canvas.width;
+    const imgH    = canvas.height;
+    const ratio   = usableW / (imgW * (25.4 / 96));  // px → mm at 96dpi, then scale to usable width
+    const scaledW = usableW;
+    const scaledH = imgH * (25.4 / 96) * ratio;
+
+    const imgData    = canvas.toDataURL('image/jpeg', 0.92);
+    const pageCount  = Math.ceil(scaledH / usableH);
+
+    for (let page = 0; page < pageCount; page++) {
+      if (page > 0) pdf.addPage();
+      const offsetMm = page * usableH;
+      // Draw image: shift it up by offsetMm so we see the next "slice"
+      pdf.addImage(imgData, 'JPEG', margin, margin - offsetMm, scaledW, scaledH);
+
+      // Clip everything outside the content area with white rectangles (top + bottom)
+      pdf.setFillColor(255, 255, 255);
+      if (offsetMm > 0)        pdf.rect(0, 0, pageW, margin, 'F'); // top margin
+      pdf.rect(0, pageH - margin, pageW, margin, 'F');             // bottom margin
+    }
+
+    // Generate filename with today's date
+    const now  = new Date();
+    const ymd  = `${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}`;
+    pdf.save(`${ymd}_WeOne_Dashboard.pdf`);
+
+  } catch (err) {
+    console.error('PDF export failed:', err);
+    alert('PDF export failed. Please try again.');
+  } finally {
+    btn.classList.remove('exporting');
+    btn.innerHTML = `
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+        <line x1="12" y1="18" x2="12" y2="12"/>
+        <line x1="9" y1="15" x2="15" y2="15"/>
+      </svg>
+      Export PDF`;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// COLOUR PALETTE PANEL
+// Allows real-time editing of chart colours via colour pickers.
+// Changes are applied immediately and saved to localStorage.
+// ═══════════════════════════════════════════════════════════════════
+const CP_LS_KEY = 'wo_dashboard_colours_v2';
+
+// Default colours — match SECTION C above
+const COLOUR_DEFAULTS = {
+  pass:     '#0685b2',
+  fail:     '#e03150',
+  pending:  '#bbd437',
+  complete: '#07a1d8',
+  ptask:    '#8ea129'
+};
+
+// Load saved colours from localStorage, fall back to defaults
+function loadSavedColours() {
+  try { return Object.assign({}, COLOUR_DEFAULTS, JSON.parse(localStorage.getItem(CP_LS_KEY))); }
+  catch { return { ...COLOUR_DEFAULTS }; }
+}
+
+// Apply a colour set to the chart colour variables and re-render
+function applyColours(cols) {
+  C_PASS     = cols.pass;
+  C_FAIL     = cols.fail;
+  C_PENDING  = cols.pending;
+  C_COMPLETE = cols.complete;
+  C_PTASK    = cols.ptask;
+
+  // Update swatch backgrounds and hex labels in the panel
+  Object.keys(cols).forEach(key => {
+    const sw  = document.getElementById(`swatch-${key}`);
+    const hex = document.getElementById(`hex-${key}`);
+    const inp = document.getElementById(`cp-${key}`);
+    if (sw)  sw.style.background  = cols[key];
+    if (hex) hex.textContent      = cols[key];
+    if (inp) inp.value            = cols[key];
+  });
+
+  // Re-render charts with new colours if data is loaded
+  if (filteredData.length > 0) renderDashboard();
+}
+
+// Called when a colour picker changes
+function updateColour(key, value) {
+  const current = loadSavedColours();
+  current[key]  = value;
+  try { localStorage.setItem(CP_LS_KEY, JSON.stringify(current)); } catch {}
+  applyColours(current);
+}
+
+// Reset all colours to defaults
+function resetColours() {
+  try { localStorage.removeItem(CP_LS_KEY); } catch {}
+  applyColours({ ...COLOUR_DEFAULTS });
+}
+
+// Toggle the panel open/closed
+function toggleColourPanel() {
+  document.getElementById('colour-panel').classList.toggle('cp-collapsed');
+}
+
+// Initialise the panel with saved colours on page load
+// Runs after DOM is ready so swatch elements exist
+function initColourPanel() {
+  const saved = loadSavedColours();
+  applyColours(saved);
+}
+document.addEventListener('DOMContentLoaded', initColourPanel);
+</script>
+
+</body>
+</html>
